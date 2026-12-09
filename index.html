@@ -1,0 +1,406 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Octree Spatial Search Analyzer</title>
+<link rel="icon" href="data:,">
+
+<script id="vertex-shader" type="x-shader/x-vertex">
+attribute vec4 vPosition;
+
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+
+void main() {
+    gl_Position = projectionMatrix * modelViewMatrix * vPosition;
+    gl_PointSize = 5.0;
+}
+</script>
+
+<script id="fragment-shader" type="x-shader/x-fragment">
+precision mediump float;
+
+uniform vec4 uColor;
+
+void main() {
+    gl_FragColor = uColor;
+}
+</script>
+
+<style>
+body {
+    background: #202630;
+    color: white;
+    font-family: Arial, sans-serif;
+    text-align: center;
+    margin: 18px;
+}
+
+h2 {
+    margin: 12px 0 20px;
+}
+
+h3 {
+    margin: 0 0 10px;
+    font-size: 17px;
+}
+
+.container {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.scene {
+    width: 580px;
+    max-width: 100%;
+}
+
+canvas {
+    display: block;
+    width: 100%;
+    max-width: 460px;
+    height: auto;
+    margin: auto;
+}
+
+.panel {
+    width: 330px;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 18px;
+    background: #2b3543;
+    border-radius: 8px;
+    text-align: left;
+}
+
+.result {
+    background: #2b3543;
+    border-radius: 8px;
+    padding: 16px;
+    margin-top: 12px;
+    text-align: left;
+}
+
+label, p, td, th {
+    font-size: 14px;
+}
+
+input[type="range"] {
+    width: 100%;
+    margin: 5px 0 10px;
+    accent-color: #67b7ff;
+}
+
+select, button {
+    width: 100%;
+    box-sizing: border-box;
+    margin: 6px 0 10px;
+    padding: 7px;
+    border: 1px solid #526175;
+    border-radius: 4px;
+    background: #202630;
+    color: white;
+}
+
+button {
+    background: #426b96;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #527da9;
+}
+
+hr {
+    border: 0;
+    border-top: 1px solid #526175;
+    margin: 14px 0;
+}
+
+.info {
+    color: #bbc9da;
+    font-size: 12px;
+    margin: 8px 0;
+}
+
+.controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 14px;
+}
+
+.legend {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    font-size: 12px;
+    margin-top: 10px;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: center;
+}
+
+th, td {
+    padding: 6px 3px;
+    border-bottom: 1px solid #526175;
+}
+
+th:first-child, td:first-child {
+    text-align: left;
+}
+
+.resultBottom {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+}
+
+.resultBottom button {
+    width: auto;
+    margin: 0;
+    padding: 8px 15px;
+}
+</style>
+
+</head>
+
+<body>
+
+<h2>Octree Spatial Search Analyzer</h2>
+
+<div class="container">
+
+    <div class="scene">
+
+        <canvas id="gl-canvas" width="650" height="650">
+            Your browser does not support WebGL.
+        </canvas>
+
+        <div class="legend">
+            <span style="color:#67b7ff">■ 일반 객체</span>
+            <span style="color:#f5cb4b">■ 검색된 객체</span>
+            <span style="color:#f5cb4b">□ 탐색 영역</span>
+            <span style="color:#8195af">□ 공간 분할선</span>
+        </div>
+
+        <p class="info">
+            마우스 드래그 : 회전 /
+            마우스 휠 : 확대 및 축소
+        </p>
+
+        <div class="result">
+
+            <h3>탐색 성능 비교</h3>
+
+            <table>
+                <tr>
+                    <th>비교 항목</th>
+                    <th>Brute Force</th>
+                    <th>Octree</th>
+                </tr>
+
+                <tr>
+                    <td>검색 결과</td>
+                    <td id="bruteFound">0</td>
+                    <td id="treeFound">0</td>
+                </tr>
+
+                <tr>
+                    <td>검사 객체 수</td>
+                    <td id="bruteChecked">0</td>
+                    <td id="treeChecked">0</td>
+                </tr>
+
+                <tr>
+                    <td>방문 노드 수</td>
+                    <td>-</td>
+                    <td id="visitedNodes">0</td>
+                </tr>
+
+                <tr>
+                    <td>평균 실행 시간</td>
+                    <td id="bruteTime">-</td>
+                    <td id="treeTime">-</td>
+                </tr>
+            </table>
+
+            <div class="resultBottom">
+
+                <p id="matchResult"></p>
+
+                <button id="measureButton">
+                    성능 측정 (1,000회)
+                </button>
+
+            </div>
+
+            <p class="info">
+                동일한 탐색 조건에서 1회당 평균 실행 시간을 측정합니다.
+            </p>
+
+        </div>
+
+    </div>
+
+    <div class="panel">
+
+        <h3>객체 설정</h3>
+
+        <label for="pointCount">
+            객체 개수 :
+            <span id="countValue">100</span>개
+        </label>
+
+        <input type="range" id="pointCount"
+               min="50" max="200" step="10" value="100">
+
+        <label for="distribution">객체 분포</label>
+
+        <select id="distribution">
+            <option value="uniform">균등 분포</option>
+            <option value="cluster">집중 분포</option>
+        </select>
+
+        <button id="generateButton">객체 재생성</button>
+
+        <label>
+            <input type="checkbox" id="showOctree" checked>
+            Octree 분할선 표시
+        </label>
+
+        <hr>
+
+        <h3>공간 분할 설정</h3>
+
+        <div class="controls">
+
+            <div>
+                <label for="capacity">
+                    분할 기준 :
+                    <span id="capacityValue">12</span>개
+                </label>
+
+                <input type="range" id="capacity"
+                       min="4" max="24" step="1" value="12">
+            </div>
+
+            <div>
+                <label for="depth">최대 깊이</label>
+
+                <select id="depth">
+                    <option value="1">1</option>
+                    <option value="2">2</option>
+                    <option value="3" selected>3</option>
+                    <option value="4">4</option>
+                </select>
+            </div>
+
+        </div>
+
+        <p>
+            전체 객체 수 :
+            <span id="totalPoints">100</span>
+        </p>
+
+        <p>
+            최종 분할 공간 수 :
+            <span id="leafCount">0</span>
+        </p>
+
+        <hr>
+
+        <h3>탐색 영역 설정</h3>
+
+        <div class="controls">
+
+            <div>
+                <label for="queryX">
+                    X 위치 :
+                    <span id="queryXValue">0.3</span>
+                </label>
+
+                <input type="range" id="queryX"
+                       min="-1" max="1" step="0.1" value="0.3">
+            </div>
+
+            <div>
+                <label for="queryW">
+                    가로 :
+                    <span id="queryWValue">0.8</span>
+                </label>
+
+                <input type="range" id="queryW"
+                       min="0.2" max="2" step="0.1" value="0.8">
+            </div>
+
+            <div>
+                <label for="queryY">
+                    Y 위치 :
+                    <span id="queryYValue">0.3</span>
+                </label>
+
+                <input type="range" id="queryY"
+                       min="-1" max="1" step="0.1" value="0.3">
+            </div>
+
+            <div>
+                <label for="queryH">
+                    세로 :
+                    <span id="queryHValue">0.8</span>
+                </label>
+
+                <input type="range" id="queryH"
+                       min="0.2" max="2" step="0.1" value="0.8">
+            </div>
+
+            <div>
+                <label for="queryZ">
+                    Z 위치 :
+                    <span id="queryZValue">0.3</span>
+                </label>
+
+                <input type="range" id="queryZ"
+                       min="-1" max="1" step="0.1" value="0.3">
+            </div>
+
+            <div>
+                <label for="queryD">
+                    깊이 :
+                    <span id="queryDValue">0.8</span>
+                </label>
+
+                <input type="range" id="queryD"
+                       min="0.2" max="2" step="0.1" value="0.8">
+            </div>
+
+        </div>
+
+        <p class="info">
+            탐색 영역의 위치와 크기를 변경하면
+            검색 결과가 자동으로 갱신됩니다.
+        </p>
+
+    </div>
+
+</div>
+
+<script src="common/webgl-utils.js"></script>
+<script src="common/initShaders.js"></script>
+<script src="common/MV.js"></script>
+<script src="octree.js"></script>
+<script src="main.js"></script>
+
+</body>
+</html>
